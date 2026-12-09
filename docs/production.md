@@ -17,7 +17,7 @@ What the PoC did to get each step running, and what replaces it. Ordered by what
 | Now | Replace with |
 |---|---|
 | Done: `linux64_abi.h` shared by both sides: named calls (`enum linux64_call`), one request struct per call, `LINUX64_ABI_VERSION`; xnu.ko logs a call it does not know and goes on | Check the version at load (XNU exports it) |
-| Console input, input events, framebuffer: host files appended to or dumped on a timer (`console_in=`, `input_in=`, `fb_dump=`) | Character devices from fki.ko (`/dev/xnu/console`, `/dev/xnu/input`, `/dev/xnu/fb` with mmap), so a host program talks to them like any device |
+| Done: console input is a character device from fki.ko (`/dev/xnu-chan0`, FKI's byte channel 0), which a host program writes like any device. Input events and the framebuffer are still host files appended to or dumped on a timer (`input_in=`, `fb_dump=`) | Character devices for those too (the framebuffer with mmap) |
 | Module parameters from bring-up (`mode`, `kmax`, `idle_max`, `ramdisk`, `hostdisk`; `stop` is gone, `kmax`/`idle_max` default to no limit) | Drop the rest; the run ends when XNU halts |
 
 ## 3. Boot and the system disk
@@ -37,7 +37,7 @@ What the PoC did to get each step running, and what replaces it. Ordered by what
 | ~30 scripts; the boot runs from `xnulinux-boot.sh` (builds, checks, retries, GPU bridge; the bisecting `vm-m2-kbisect.sh` is gone); several have fixed `sleep`s and host-specific defaults | One driver (`xnulinux` CLI): `build`, `disk`, `boot`, `console`, `screenshot`, `test`; configuration in one file |
 | HFS+ route scripts (`mk-fulldisk.sh`, `vm-sysdisk-*`, `vm-mk-sysdisk.sh`, `vm-m2-*`, `run-poc.sh`) | Removed (done: APFS route only) |
 | `tools/hosted/tests/t*.sh`, `af*.sh`: one-off probes (removed) | A test suite with expected results: boot to desktop, Safari/Chrome page load (screenshot compare), `xcodebuild` of a pinned project, Metal unit tests |
-| Done: CI (`.github/workflows/modules.yml`) builds fki.ko and xnu.ko on arm64 Ubuntu against the newest generic kernel headers and checks every source file for an SPDX line | Also: XNU + collection build (x86_64 Linux works with the DroidVM toolchain), GPU plugin host tests on macOS |
+| Done: CI (`.github/workflows/modules.yml`) builds fki.ko and xnu.ko on arm64 Ubuntu against the newest generic kernel headers and checks every source file for an SPDX line; `xnu-ko-loader.yml` runs xnu.ko's loader in user space under AddressSanitizer on images the test makes (`xnu-ko/test/run.sh`) | Also: XNU + collection build (x86_64 Linux works with the DroidVM toolchain), GPU plugin host tests on macOS |
 
 ## 5. GPU
 
@@ -48,7 +48,10 @@ What the PoC did to get each step running, and what replaces it. Ordered by what
 The DRM bridge: a Mesa Vulkan driver built for Darwin runs in the macOS process; its DRM calls go to an IOKit user client
 (`kexts/XnuDrm`) and through FKI to the Linux DRM device. Buffer objects are Linux pages mapped straight into the macOS task
 (same physical memory, no copies). On an Apple Silicon host the Linux DRM device is virtio-gpu with Venus (krunkit:
-Venus → MoltenVK → Metal on the host GPU); on a Linux machine with its own GPU it is that GPU's driver.
+Venus → MoltenVK → Metal on the host GPU). On a Linux machine with its own GPU there is no virtio-gpu: `xnudrmd` is the
+virtio-gpu device itself, serving the same client from virglrenderer's Venus on the machine's Vulkan driver
+(`gpu/xnu-drm/xnudrmd_virgl.c`). On a DGX Spark the hosted macOS gets `Virtio-GPU Venus (NVIDIA GB10)`: the compute
+test and a Metal compute kernel read back correct results and WindowServer composites through it (not yet measured).
 
 ### Status of the bridge
 
